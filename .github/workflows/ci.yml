@@ -80,26 +80,25 @@ jobs:
     needs: [linux, console]
     runs-on: ubuntu-24.04
     env:
-      EMULATOR_TAG: r0c2f076
+      AZAHAR_TAG: 2127.1.1
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v4
       - name: Install the emulator
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libsdl2-2.0-0 libavfilter9 libavformat60 libswscale7 mesa-vulkan-drivers
-          gh release download "$EMULATOR_TAG" --repo PabloMK7/citra --pattern 'citra-linux-*.tar.gz' --output emulator.tar.gz
-          mkdir emulator
-          tar --strip-components 1 -xf emulator.tar.gz -C emulator
-          ls -R emulator | head -30
+          sudo apt-get install -y --no-install-recommends xvfb libegl1 libgl1 libopengl0 libxcb-cursor0 mesa-vulkan-drivers
+          gh release view "$AZAHAR_TAG" --repo azahar-emu/azahar --json assets --jq '.assets[].name'
+          gh release download "$AZAHAR_TAG" --repo azahar-emu/azahar --pattern azahar.AppImage
+          chmod +x azahar.AppImage nctrl-linux-x86_64/nctrl
       - name: Talk to the app
         run: |
-          chmod +x nctrl-linux-x86_64/nctrl
-          xvfb-run --auto-servernum emulator/citra.AppImage --appimage-extract-and-run nctrl-3ds/nctrl.3dsx > emulator.log 2>&1 &
+          xvfb-run --auto-servernum ./azahar.AppImage --appimage-extract-and-run "$PWD/nctrl-3ds/nctrl.3dsx" > emulator.log 2>&1 &
           for attempt in 1 2 3 4 5 6; do
             sleep 5
             echo 123456 | nctrl-linux-x86_64/nctrl pair 127.0.0.1 2>&1 | tee answer.txt || true
             if grep -q 'not in pairing mode' answer.txt; then exit 0; fi
           done
           tail -60 emulator.log
+          tail -60 ~/.local/share/azahar-emu/log/azahar_log.txt
           exit 1
