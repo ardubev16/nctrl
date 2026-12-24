@@ -87,7 +87,7 @@ jobs:
       - name: Install the emulator
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb libegl1 libgl1 libopengl0 libxcb-cursor0 mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends xvfb libasound2t64 libegl1 libgl1 libjack-jackd2-0 libopengl0 libpulse0 libxcb-cursor0 libxkbcommon-x11-0 mesa-vulkan-drivers
           gh release view "$AZAHAR_TAG" --repo azahar-emu/azahar --json assets --jq '.assets[].name'
           gh release download "$AZAHAR_TAG" --repo azahar-emu/azahar --pattern azahar.AppImage
           chmod +x azahar.AppImage nctrl-linux-x86_64/nctrl
