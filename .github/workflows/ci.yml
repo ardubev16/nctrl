@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked --package nctrl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nctrl-linux-x86_64
+          path: target/release/nctrl
+
+  console:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm
+    env:
+      BANNERTOOL_REV: 734d33be79fd3f8c29c6296158f06ac7c5ca9dcb
+      MAKEROM_REV: d52c2b0e788c2d085763d7c5dcc4b2edd9ffb7d8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential clang cmake curl git libclang-dev
+          echo "$DEVKITPRO/tools/bin" >> "$GITHUB_PATH"
+          echo "$DEVKITARM/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: Build bannertool and makerom
+        run: |
+          git clone https://github.com/carstene1ns/3ds-bannertool /tmp/bannertool
+          git -C /tmp/bannertool checkout "$BANNERTOOL_REV"
+          cmake -S /tmp/bannertool -B /tmp/bannertool/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/bannertool/build
+          install /tmp/bannertool/build/bannertool /usr/local/bin/
+          git clone https://github.com/3DSGuy/Project_CTR /tmp/ctr
+          git -C /tmp/ctr checkout "$MAKEROM_REV"
+          make -C /tmp/ctr/makerom deps
+          make -C /tmp/ctr/makerom program
+          install /tmp/ctr/makerom/bin/makerom /usr/local/bin/
+      - run: cargo install --locked cargo-3ds --version 0.1.5
+      - name: Check the 3DS app
+        working-directory: app-3ds
+        run: |
+          rustup toolchain install
+          cargo fmt --check
+          cargo 3ds clippy --locked -- -D warnings
+      - run: cargo xtask cia
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nctrl-3ds
+          path: |
+            dist/nctrl.cia
+            dist/nctrl.3dsx
