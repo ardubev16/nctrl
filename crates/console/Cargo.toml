@@ -1,0 +1,12 @@
+[package]
+name = "nctrl-console"
+description = "The 3DS app without the 3DS: presets, networking and screens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+nctrl-protocol.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

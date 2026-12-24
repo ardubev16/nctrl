@@ -146,7 +146,12 @@ impl ConsoleMessage {
 impl HostMessage {
     pub fn encode(&self) -> Vec<u8> {
         match self {
-            Self::Ack { echo, seq, received, pad_ready } => {
+            Self::Ack {
+                echo,
+                seq,
+                received,
+                pad_ready,
+            } => {
                 let mut out = vec![ACK];
                 for value in [echo, seq, received] {
                     out.extend(value.to_le_bytes());
@@ -209,18 +214,37 @@ mod tests {
         let input = ConsoleMessage::Input {
             stamp: 0xDEAD_BEEF,
             kind: ControllerKind::DualShock,
-            pad: PadState { buttons: 0x5A5A, lx: -32767, ly: 32767, rx: -1, ry: 1, l2: 255, r2: 3 },
+            pad: PadState {
+                buttons: 0x5A5A,
+                lx: -32767,
+                ly: 32767,
+                rx: -1,
+                ry: 1,
+                l2: 255,
+                r2: 3,
+            },
         };
         assert_eq!(ConsoleMessage::decode(&input.encode()), Some(input));
         assert_eq!(ConsoleMessage::decode(&[BYE]), Some(ConsoleMessage::Bye));
 
-        let ack = HostMessage::Ack { echo: 1, seq: 2, received: 3, pad_ready: true };
+        let ack = HostMessage::Ack {
+            echo: 1,
+            seq: 2,
+            received: 3,
+            pad_ready: true,
+        };
         assert_eq!(HostMessage::decode(&ack.encode()), Some(ack));
     }
 
     #[test]
     fn malformed_messages_are_refused() {
-        let good = HostMessage::Ack { echo: 1, seq: 2, received: 3, pad_ready: true }.encode();
+        let good = HostMessage::Ack {
+            echo: 1,
+            seq: 2,
+            received: 3,
+            pad_ready: true,
+        }
+        .encode();
         for len in 0..good.len() {
             assert_eq!(HostMessage::decode(&good[..len]), None);
         }

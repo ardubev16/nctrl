@@ -70,7 +70,11 @@ impl PairRequest {
         start.extend(host_id);
         start.extend(message);
         start.extend(clean_name(pc_name).as_bytes());
-        Self { host_id, spake, start }
+        Self {
+            host_id,
+            spake,
+            start,
+        }
     }
 
     /// Safe to resend until a reply arrives.
@@ -84,7 +88,11 @@ impl PairRequest {
         let secrets = Secrets::derive(&shared, &self.start[wire::HEADER_LEN..], body);
         let mut confirm = wire::packet(PacketType::PairConfirm);
         confirm.extend(secrets.pc_proof);
-        Some(PairProof { host_id: self.host_id, secrets, confirm })
+        Some(PairProof {
+            host_id: self.host_id,
+            secrets,
+            confirm,
+        })
     }
 }
 
@@ -131,7 +139,13 @@ impl PairResponse {
         let secrets = Secrets::derive(&shared, start, &ours);
         let mut reply = wire::packet(PacketType::PairReply);
         reply.extend(ours);
-        Some(Self { host_id, pc_name, start: start.to_vec(), reply, secrets })
+        Some(Self {
+            host_id,
+            pc_name,
+            start: start.to_vec(),
+            reply,
+            secrets,
+        })
     }
 
     /// Whether `start` is a resend of the packet this response answers.
@@ -155,7 +169,10 @@ impl PairResponse {
 
 /// Keeps names printable on the 3DS: its text console only knows ASCII.
 fn clean_name(name: &str) -> String {
-    name.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').take(MAX_NAME).collect()
+    name.chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(MAX_NAME)
+        .collect()
 }
 
 #[cfg(test)]
@@ -201,14 +218,21 @@ mod tests {
     fn garbage_does_not_panic() {
         assert!(PairResponse::new("123456", &[]).is_none());
         assert!(PairResponse::new("123456", &[0xFF; 60]).is_none());
-        assert!(PairRequest::new("123456", "pc").on_reply(&[1, 2, 3]).is_none());
+        assert!(
+            PairRequest::new("123456", "pc")
+                .on_reply(&[1, 2, 3])
+                .is_none()
+        );
     }
 
     #[test]
     fn codes_have_six_digits() {
         for _ in 0..50 {
             let code = random_code();
-            assert!(code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()), "{code}");
+            assert!(
+                code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()),
+                "{code}"
+            );
         }
     }
 }

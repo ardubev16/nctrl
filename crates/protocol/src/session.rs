@@ -36,7 +36,11 @@ pub struct Connector {
 
 impl Connector {
     pub fn new(host_id: HostId, key: PairKey) -> Self {
-        Self { host_id, key, nonce: random() }
+        Self {
+            host_id,
+            key,
+            nonce: random(),
+        }
     }
 
     /// The packet that opens the conversation. Safe to resend until a reply arrives.
@@ -53,9 +57,13 @@ impl Connector {
     pub fn on_reply(&self, body: &[u8]) -> Option<Channel> {
         let mut r = Reader(body);
         let theirs: NonceBytes = r.array()?;
-        tag(&self.key, REPLY_LABEL, &[&self.host_id, &self.nonce, &theirs])
-            .verify_slice(r.0)
-            .ok()?;
+        tag(
+            &self.key,
+            REPLY_LABEL,
+            &[&self.host_id, &self.nonce, &theirs],
+        )
+        .verify_slice(r.0)
+        .ok()?;
         Some(Channel::new(&self.key, &self.nonce, &theirs, Side::Host))
     }
 }
@@ -70,13 +78,19 @@ pub struct Hello {
 impl Hello {
     pub fn parse(body: &[u8]) -> Option<Self> {
         let mut r = Reader(body);
-        let hello = Self { host_id: r.array()?, nonce: r.array()?, mac: r.array()? };
+        let hello = Self {
+            host_id: r.array()?,
+            nonce: r.array()?,
+            mac: r.array()?,
+        };
         r.0.is_empty().then_some(hello)
     }
 
     /// Verifies the sender knows `key`; returns the reply packet and the new channel.
     pub fn accept(&self, key: &PairKey) -> Option<(Vec<u8>, Channel)> {
-        tag(key, HELLO_LABEL, &[&self.host_id, &self.nonce]).verify_slice(&self.mac).ok()?;
+        tag(key, HELLO_LABEL, &[&self.host_id, &self.nonce])
+            .verify_slice(&self.mac)
+            .ok()?;
         let ours: NonceBytes = random();
         let mut reply = wire::packet(PacketType::HelloReply);
         reply.extend(ours);
@@ -110,9 +124,12 @@ impl Channel {
         let mut from_host = Key::default();
         let mut from_console = Key::default();
         let mut id = [0; 4];
-        kdf.expand(b"nctrl v1 host to console", &mut from_host).expect("valid length");
-        kdf.expand(b"nctrl v1 console to host", &mut from_console).expect("valid length");
-        kdf.expand(b"nctrl v1 session id", &mut id).expect("valid length");
+        kdf.expand(b"nctrl v1 host to console", &mut from_host)
+            .expect("valid length");
+        kdf.expand(b"nctrl v1 console to host", &mut from_console)
+            .expect("valid length");
+        kdf.expand(b"nctrl v1 session id", &mut id)
+            .expect("valid length");
         let (seal, open) = match side {
             Side::Host => (from_host, from_console),
             Side::Console => (from_console, from_host),
@@ -133,7 +150,13 @@ impl Channel {
         out.extend(self.sent.to_le_bytes());
         let sealed = self
             .seal
-            .encrypt(&nonce(self.sent), Payload { msg: message, aad: &out })
+            .encrypt(
+                &nonce(self.sent),
+                Payload {
+                    msg: message,
+                    aad: &out,
+                },
+            )
             .expect("message is far below the cipher's limit");
         out.extend(sealed);
         out
@@ -147,8 +170,16 @@ impl Channel {
         if id != self.id || seq <= self.last_received {
             return None;
         }
-        let message =
-            self.open.decrypt(&nonce(seq), Payload { msg: sealed, aad: prefix }).ok()?;
+        let message = self
+            .open
+            .decrypt(
+                &nonce(seq),
+                Payload {
+                    msg: sealed,
+                    aad: prefix,
+                },
+            )
+            .ok()?;
         self.last_received = seq;
         Some(message)
     }
@@ -181,8 +212,10 @@ mod tests {
 
     fn connect() -> (Channel, Channel) {
         let connector = Connector::new(ID, key(1));
-        let (reply, console) =
-            Hello::parse(body(&connector.hello())).unwrap().accept(&key(1)).unwrap();
+        let (reply, console) = Hello::parse(body(&connector.hello()))
+            .unwrap()
+            .accept(&key(1))
+            .unwrap();
         (connector.on_reply(body(&reply)).unwrap(), console)
     }
 
@@ -197,17 +230,28 @@ mod tests {
     fn a_stranger_cannot_connect_or_impersonate_the_console() {
         let connector = Connector::new(ID, key(1));
         let hello = connector.hello();
-        assert!(Hello::parse(body(&hello)).unwrap().accept(&key(2)).is_none());
+        assert!(
+            Hello::parse(body(&hello))
+                .unwrap()
+                .accept(&key(2))
+                .is_none()
+        );
 
         let imposter = Connector::new(ID, key(2));
-        let (reply, _) = Hello::parse(body(&imposter.hello())).unwrap().accept(&key(2)).unwrap();
+        let (reply, _) = Hello::parse(body(&imposter.hello()))
+            .unwrap()
+            .accept(&key(2))
+            .unwrap();
         assert!(connector.on_reply(body(&reply)).is_none());
     }
 
     #[test]
     fn a_recorded_reply_does_not_answer_a_new_hello() {
         let first = Connector::new(ID, key(1));
-        let (reply, _) = Hello::parse(body(&first.hello())).unwrap().accept(&key(1)).unwrap();
+        let (reply, _) = Hello::parse(body(&first.hello()))
+            .unwrap()
+            .accept(&key(1))
+            .unwrap();
         assert!(Connector::new(ID, key(1)).on_reply(body(&reply)).is_none());
     }
 
