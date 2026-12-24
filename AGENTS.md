@@ -30,7 +30,7 @@ safe, and the fake 3DS forgets its pairing when it stops:
 ```sh
 cargo run --example fake_3ds
 export XDG_CONFIG_HOME=/tmp/nctrl-dev
-cargo run -- pair 127.0.0.1 && cargo run -- run --dry-run
+cargo run -p nctrl -- pair 127.0.0.1 && cargo run -p nctrl -- run --dry-run
 ```
 
 `app-3ds` is not covered by the commands above. From inside it, with devkitPro installed:
