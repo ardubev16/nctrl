@@ -1,4 +1,2 @@
 target/
-*.cia
-*.3dsx
-*.smdh
+/dist/
