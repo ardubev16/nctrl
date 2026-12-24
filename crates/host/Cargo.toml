@@ -1,0 +1,21 @@
+[package]
+name = "nctrl"
+description = "Use a Nintendo 3DS as a gamepad on Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+nctrl-protocol.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ctrlc = "3"
+evdev = "0.13"
+gethostname = "1"
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+nctrl-console.workspace = true
