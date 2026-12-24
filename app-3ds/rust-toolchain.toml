@@ -1,0 +1,4 @@
+[toolchain]
+# The nightly that ctru-rs itself is tested with.
+channel = "nightly-2025-07-25"
+components = ["clippy", "rustfmt", "rust-src"]

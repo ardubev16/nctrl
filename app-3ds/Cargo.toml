@@ -1,0 +1,25 @@
+[package]
+name = "nctrl-3ds"
+description = "Use your 3DS as a PC gamepad"
+version = "0.1.0"
+edition = "2024"
+authors = ["ardubev16"]
+publish = false
+
+[dependencies]
+# Not on crates.io. Cargo.lock pins the exact commit.
+ctru-rs = { git = "https://github.com/rust3ds/ctru-rs", default-features = false, features = ["big-stack"] }
+ctru-sys = { git = "https://github.com/rust3ds/ctru-rs" }
+nctrl-console = { path = "../crates/console" }
+nctrl-protocol = { path = "../crates/protocol" }
+
+[package.metadata.cargo-3ds]
+name = "nctrl"
+authors = ["ardubev16"]
+
+[profile.release]
+# The key exchange is heavy for a 268 MHz CPU.
+opt-level = 3
+lto = "thin"
+
+[workspace]
