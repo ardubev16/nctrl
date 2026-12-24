@@ -55,6 +55,9 @@ jobs:
           make -C /tmp/ctr/makerom deps
           make -C /tmp/ctr/makerom program
           install /tmp/ctr/makerom/bin/makerom /usr/local/bin/
+          make -C /tmp/ctr/ctrtool deps
+          make -C /tmp/ctr/ctrtool program
+          install /tmp/ctr/ctrtool/bin/ctrtool /usr/local/bin/
       - run: cargo install --locked cargo-3ds --version 0.1.5
       - name: Check the 3DS app
         working-directory: app-3ds
@@ -63,9 +66,40 @@ jobs:
           cargo fmt --check
           cargo 3ds clippy --locked -- -D warnings
       - run: cargo xtask cia
+      - name: Show what is in the CIA
+        run: ctrtool --info dist/nctrl.cia
       - uses: actions/upload-artifact@v4
         with:
           name: nctrl-3ds
           path: |
             dist/nctrl.cia
             dist/nctrl.3dsx
+
+  # Boots the app and checks that it answers the PC program over the network.
+  emulator:
+    needs: [linux, console]
+    runs-on: ubuntu-24.04
+    env:
+      EMULATOR_TAG: r0c2f076
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Install the emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libsdl2-2.0-0 libavfilter9 libavformat60 libswscale7 mesa-vulkan-drivers
+          gh release download "$EMULATOR_TAG" --repo PabloMK7/citra --pattern 'citra-linux-*.tar.gz' --output emulator.tar.gz
+          mkdir emulator
+          tar --strip-components 1 -xf emulator.tar.gz -C emulator
+          ls -R emulator | head -30
+      - name: Talk to the app
+        run: |
+          chmod +x nctrl-linux-x86_64/nctrl
+          xvfb-run --auto-servernum emulator/citra.AppImage --appimage-extract-and-run nctrl-3ds/nctrl.3dsx > emulator.log 2>&1 &
+          for attempt in 1 2 3 4 5 6; do
+            sleep 5
+            echo 123456 | nctrl-linux-x86_64/nctrl pair 127.0.0.1 2>&1 | tee answer.txt || true
+            if grep -q 'not in pairing mode' answer.txt; then exit 0; fi
+          done
+          tail -60 emulator.log
+          exit 1
