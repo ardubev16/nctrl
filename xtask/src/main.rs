@@ -43,8 +43,8 @@ fn cia() -> Result<()> {
     let banner = dist.join("nctrl.bnr");
     run(Command::new("bannertool")
         .arg("makebanner")
-        .arg("-i")
-        .arg(root.join("packaging/banner.png"))
+        .arg("-ci")
+        .arg(root.join("packaging/banner.cgfx"))
         .arg("-a")
         .arg(&sound)
         .arg("-o")
