@@ -19,31 +19,58 @@ pub trait Gamepad {
     fn unplug(&mut self);
 }
 
-/// Prints the state instead of creating a device.
+/// Prints what the 3DS sends.
 #[derive(Default)]
-pub struct DryRun {
-    last: Option<(ControllerKind, PadState)>,
+pub struct Log {
+    last: String,
 }
 
-impl Gamepad for DryRun {
+impl Gamepad for Log {
     fn update(&mut self, kind: ControllerKind, pad: &PadState) -> Result<()> {
-        if self.last != Some((kind, *pad)) {
-            println!("{kind:?} {pad:?}");
-            self.last = Some((kind, *pad));
+        let line = describe(kind, pad);
+        if self.last != line {
+            println!("{line}");
+            self.last = line;
         }
         Ok(())
     }
 
     fn release(&mut self) -> Result<()> {
-        println!("released");
-        self.last = None;
+        println!("Nothing received for a while: released everything");
+        self.last.clear();
         Ok(())
     }
 
     fn unplug(&mut self) {
-        println!("unplugged");
-        self.last = None;
+        self.last.clear();
     }
+}
+
+/// Sticks are rounded, or their noise would bury the buttons.
+fn describe(kind: ControllerKind, pad: &PadState) -> String {
+    let arrows = [Button::Up, Button::Down, Button::Left, Button::Right];
+    let mut parts: Vec<String> = BUTTONS
+        .iter()
+        .chain(&arrows)
+        .filter(|b| pad.is_pressed(**b))
+        .map(|b| format!("{b:?}"))
+        .collect();
+    for (name, trigger) in [("L2", pad.l2), ("R2", pad.r2)] {
+        if trigger > 0 {
+            parts.push(name.into());
+        }
+    }
+    let percent = |axis: i16| (f32::from(axis) / f32::from(i16::MAX) * 10.0).round() as i32 * 10;
+    for (name, x, y) in [("left", pad.lx, pad.ly), ("right", pad.rx, pad.ry)] {
+        let (x, y) = (percent(x), percent(y));
+        if (x, y) != (0, 0) {
+            parts.push(format!("{name} stick {x}% {y}%"));
+        }
+    }
+    if parts.is_empty() {
+        parts.push("nothing pressed".into());
+    }
+    format!("{kind:?}: {}", parts.join(", "))
 }
 
 #[derive(Default)]
@@ -57,6 +84,10 @@ impl Gamepad for Uinput {
         if self.device.as_ref().is_none_or(|(k, _)| *k != kind) {
             self.device = None;
             self.device = Some((kind, plug_in(kind)?));
+            println!("Created a virtual {kind:?} controller.");
+            if kind == ControllerKind::DualShock {
+                println!("Windows games may not see it: use an Xbox preset for Wine and Proton.");
+            }
             self.last = PadState::default();
         }
         let Some((_, device)) = &mut self.device else {
@@ -253,6 +284,26 @@ mod tests {
         };
         let expected = [(1, 0x138, 1), (3, 0, 255), (3, 1, 0), (3, 2, 255)];
         assert_eq!(changed(ControllerKind::DualShock, pad), expected);
+    }
+
+    #[test]
+    fn the_log_names_what_is_pressed() {
+        let mut pad = PadState {
+            ly: -i16::MAX,
+            rx: 900,
+            r2: 255,
+            ..Default::default()
+        };
+        assert_eq!(
+            describe(ControllerKind::Xbox, &PadState::default()),
+            "Xbox: nothing pressed"
+        );
+        pad.press(Button::South);
+        pad.press(Button::Left);
+        assert_eq!(
+            describe(ControllerKind::Xbox, &pad),
+            "Xbox: South, Left, R2, left stick 0% -100%"
+        );
     }
 
     #[test]

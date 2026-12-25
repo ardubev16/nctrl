@@ -4,9 +4,9 @@ use std::net::{Ipv4Addr, SocketAddr};
 
 use nctrl_protocol::PadState;
 
-use crate::grid::Grid;
 use crate::link::{Link, Micros};
 use crate::preset::{Kind, MAX_DEADZONE, Preset, RawInput, Source, Target, clean_name};
+use crate::scene::Scene;
 use crate::settings::{BUILT_IN, MAX_CUSTOM, Settings};
 use crate::view;
 
@@ -29,7 +29,7 @@ pub enum Effect {
 pub struct Status {
     /// `None` while Wi-Fi is off.
     pub ip: Option<Ipv4Addr>,
-    /// 0 to 5.
+    /// Percentage.
     pub battery: u8,
     pub charging: bool,
 }
@@ -144,11 +144,7 @@ impl App {
         let mut input = *input;
         self.on_touch(&mut input);
         let preset = self.settings.active();
-        // In the menus the game sees a released pad.
-        self.pad = match self.screen {
-            Screen::Dashboard => preset.apply(&input),
-            _ => PadState::default(),
-        };
+        self.pad = preset.apply(&input);
         self.link.input(preset.kind.into(), self.pad, now)
     }
 
@@ -168,7 +164,7 @@ impl App {
         }
         let hit = view::buttons(self)
             .into_iter()
-            .find(|b| b.area.contains_pixel(point));
+            .find(|b| b.area.contains(point));
         match hit.map(|b| b.action) {
             Some(Action::Pad(source)) => input.press(source),
             Some(action) if started => {
@@ -339,11 +335,11 @@ impl App {
         self.link.disconnect()
     }
 
-    pub fn draw_top(&self) -> Grid {
+    pub fn draw_top(&self) -> Scene {
         view::top(self)
     }
 
-    pub fn draw_bottom(&self) -> Grid {
+    pub fn draw_bottom(&self) -> Scene {
         view::bottom(self)
     }
 }

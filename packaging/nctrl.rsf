@@ -116,6 +116,7 @@ AccessControlInfo:
     - gsp::Lcd
     - hid:USER
     - ir:rst
+    - mcu::HWC
     - ps:ps
     - ptm:sysm
     - ptm:u

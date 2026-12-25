@@ -1,13 +1,17 @@
-//! Runs the 3DS app in a terminal, to try the PC side without a console.
+//! Runs the 3DS app without a console, to try the PC side and to look at the screens.
 //!
 //! It opens pairing mode, then moves the Circle Pad in circles and taps A. Settings are not
 //! kept, so pair again after a restart.
+//!
+//! Prints what is on the bottom screen. Give it a folder to also save pictures of both screens
+//! there every second, as `top.ppm` and `bottom.ppm`.
 
-use std::io::Write;
 use std::net::{Ipv4Addr, UdpSocket};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nctrl_console::{App, RawInput, Settings, Source, Status};
+use nctrl_console::scene::{BOTTOM_WIDTH, HEIGHT, Scene, TOP_WIDTH};
+use nctrl_console::{App, Painter, RawInput, Settings, Source, Status};
 use nctrl_protocol::{DEFAULT_PORT, MAX_PACKET};
 
 fn main() -> std::io::Result<()> {
@@ -16,7 +20,7 @@ fn main() -> std::io::Result<()> {
     let mut app = App::new(Settings::default(), None);
     app.set_status(Status {
         ip: Some(Ipv4Addr::LOCALHOST),
-        battery: 5,
+        battery: 87,
         charging: false,
     });
     let (pcs, pair, close, back) = ((150, 20), (60, 210), (100, 210), (270, 210));
@@ -24,9 +28,15 @@ fn main() -> std::io::Result<()> {
         tap(&mut app, point);
     }
 
+    let folder = std::env::args_os().nth(1).map(PathBuf::from);
+    let mut painter = Painter::default();
+    println!(
+        "{}",
+        app.draw_bottom().texts().collect::<Vec<_>>().join("\n")
+    );
+
     let started = Instant::now();
     let mut paired = false;
-    let mut shown = (None, None);
     for frame in 0u64.. {
         let now = || started.elapsed().as_micros() as u64;
         let mut input = RawInput::default();
@@ -44,14 +54,15 @@ fn main() -> std::io::Result<()> {
                 tap(&mut app, point);
             }
         }
-        if frame % 8 == 0 {
-            let (top, bottom) = (app.draw_top(), app.draw_bottom());
-            let mut out = std::io::stdout().lock();
-            // Show the bottom screen under the top one, as on the real thing.
-            write!(out, "{}", top.ansi_since(shown.0.as_ref()))?;
-            write!(out, "{}", shift_down(&bottom.ansi_since(shown.1.as_ref())))?;
-            out.flush()?;
-            shown = (Some(top), Some(bottom));
+        if let Some(folder) = &folder
+            && frame % 60 == 0
+        {
+            for (name, scene, width) in [
+                ("top.ppm", app.draw_top(), TOP_WIDTH),
+                ("bottom.ppm", app.draw_bottom(), BOTTOM_WIDTH),
+            ] {
+                save(&folder.join(name), &mut painter, &scene, width)?;
+            }
         }
         let frame_end = Instant::now() + Duration::from_millis(16);
         while Instant::now() < frame_end {
@@ -76,20 +87,15 @@ fn tap(app: &mut App, point: (u16, u16)) {
     app.frame(&RawInput::default(), 0);
 }
 
-/// Moves drawing commands 31 rows down, below the top screen.
-fn shift_down(ansi: &str) -> String {
-    let mut out = String::new();
-    for (i, part) in ansi.split("\x1b[").enumerate() {
-        if i > 0 {
-            out.push_str("\x1b[");
-        }
-        match part
-            .split_once(";1H")
-            .and_then(|(row, rest)| Some((row.parse::<u32>().ok()?, rest)))
-        {
-            Some((row, rest)) => out.push_str(&format!("{};1H{rest}", row + 31)),
-            None => out.push_str(part),
+fn save(path: &Path, painter: &mut Painter, scene: &Scene, width: usize) -> std::io::Result<()> {
+    let mut frame = vec![0; width * HEIGHT];
+    painter.paint(scene, &mut frame);
+    let mut out = format!("P6 {width} {HEIGHT} 255\n").into_bytes();
+    for y in 0..HEIGHT {
+        for x in 0..width {
+            let pixel = frame[x * HEIGHT + HEIGHT - 1 - y];
+            out.extend([pixel >> 11 << 3, pixel >> 5 << 2, pixel << 3].map(|c| c as u8));
         }
     }
-    out
+    std::fs::write(path, out)
 }

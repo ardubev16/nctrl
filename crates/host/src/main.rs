@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use nctrl::client::{Client, Event};
-use nctrl::gamepad::{DryRun, Gamepad, Uinput};
+use nctrl::gamepad::{Gamepad, Log, Uinput};
 use nctrl::store::{Console, Store};
 use nctrl::{install, pairing};
 use nctrl_protocol::wire::RejectReason;
@@ -35,6 +35,9 @@ enum Command {
         /// Print the input instead of creating a gamepad
         #[arg(long)]
         dry_run: bool,
+        /// Print the input as it arrives
+        #[arg(short, long)]
+        verbose: bool,
     },
     /// Pair with the 3DS that shows this address
     Pair { ip: IpAddr },
@@ -61,13 +64,23 @@ fn main() -> Result<()> {
     let command = Cli::parse().command.unwrap_or(Command::Run {
         ip: None,
         dry_run: false,
+        verbose: false,
     });
     match command {
-        Command::Run { ip, dry_run } => {
+        Command::Run {
+            ip,
+            dry_run,
+            verbose,
+        } => {
             let console = choose(&Store::open_default()?.consoles()?, ip)?;
-            let mut uinput = Uinput::default();
-            let mut print = DryRun::default();
-            run(&console, if dry_run { &mut print } else { &mut uinput })
+            let mut gamepads: Vec<Box<dyn Gamepad>> = Vec::new();
+            if dry_run || verbose {
+                gamepads.push(Box::new(Log::default()));
+            }
+            if !dry_run {
+                gamepads.push(Box::new(Uinput::default()));
+            }
+            run(&console, &mut gamepads)
         }
         Command::Pair { ip } => pair(ip),
         Command::List => {
@@ -132,7 +145,7 @@ fn pair(ip: IpAddr) -> Result<()> {
     Ok(())
 }
 
-fn run(console: &Console, gamepad: &mut dyn Gamepad) -> Result<()> {
+fn run(console: &Console, gamepads: &mut [Box<dyn Gamepad>]) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let on_signal = Arc::clone(&stop);
     ctrlc::set_handler(move || on_signal.store(true, Ordering::Relaxed))?;
@@ -167,17 +180,23 @@ fn run(console: &Console, gamepad: &mut dyn Gamepad) -> Result<()> {
             }
             match event {
                 Some(Event::Pad(kind, pad)) => {
-                    gamepad.update(kind, &pad)?;
+                    for gamepad in &mut *gamepads {
+                        gamepad.update(kind, &pad)?;
+                    }
                     client.pad_ready = true;
                 }
                 Some(Event::Connected) => {
                     last_rejection = None;
                     println!("Connected.");
                 }
-                Some(Event::Release) => gamepad.release()?,
+                Some(Event::Release) => {
+                    for gamepad in &mut *gamepads {
+                        gamepad.release()?;
+                    }
+                }
                 Some(Event::Lost) => println!("Connection lost, reconnecting..."),
                 Some(Event::Closed) => {
-                    gamepad.unplug();
+                    gamepads.iter_mut().for_each(|g| g.unplug());
                     client.pad_ready = false;
                     println!("The app was closed on the 3DS. Waiting for it to come back.");
                 }
@@ -192,7 +211,7 @@ fn run(console: &Console, gamepad: &mut dyn Gamepad) -> Result<()> {
     if let Some(goodbye) = client.disconnect() {
         let _ = socket.send(&goodbye);
     }
-    gamepad.unplug();
+    gamepads.iter_mut().for_each(|g| g.unplug());
     println!("Stopped.");
     Ok(())
 }

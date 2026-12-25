@@ -8,7 +8,7 @@ use and the security model; this file is what you need to change the code.
 | Path | What it is |
 | --- | --- |
 | `crates/protocol` | Pairing (SPAKE2), sessions (ChaCha20-Poly1305), packet layout. No I/O |
-| `crates/console` | All 3DS logic and screens, no hardware. `app.rs` state, `view.rs` layout, `link.rs` network, `preset.rs` mapping |
+| `crates/console` | All 3DS logic and screens, no hardware. `app.rs` state, `view.rs` layout, `paint.rs` pixels, `link.rs` network, `preset.rs` mapping |
 | `crates/host` | The `nctrl` command. `client.rs` is the PC's half of a session, without I/O; `gamepad.rs` is uinput |
 | `app-3ds` | Thin hardware shell around `crates/console`. Separate workspace, nightly toolchain and lockfile |
 | `xtask` | `cargo xtask cia` packages the 3DS app using `packaging/` |
@@ -33,6 +33,9 @@ export XDG_CONFIG_HOME=/tmp/nctrl-dev
 cargo run -p nctrl -- pair 127.0.0.1 && cargo run -p nctrl -- run --dry-run
 ```
 
+To see the screens, give the fake 3DS a folder: `cargo run --example fake_3ds /tmp` keeps saving
+`top.ppm` and `bottom.ppm` there.
+
 `app-3ds` is not covered by the commands above. From inside it, with devkitPro installed:
 
 ```sh
@@ -46,6 +49,7 @@ the Azahar emulator and checks that it answers `nctrl pair`. It lists the exact 
 ## Rules
 
 - Everything is in Rust. Use Conventional Commits.
+- When a change is done and checked, commit it, push it and check that CI passes, without asking.
 - The PC connects to the 3DS. Never make the PC listen, except in `nctrl install`.
 - Nothing may require copying files to the SD card by hand.
 - Put logic in `crates/console`, where it can be tested. `app-3ds` should only touch hardware.
@@ -57,8 +61,13 @@ the Azahar emulator and checks that it answers `nctrl pair`. It lists the exact 
 
 ## Easy to get wrong
 
-- Screens are text grids, 50x30 on top and 40x30 at the bottom, ASCII only. `view::buttons` drives
-  both drawing and touch, and a test checks that buttons fit and do not overlap.
+- `view.rs` builds a list of shapes in pixels, 400x240 on top and 320x240 at the bottom. The font
+  only has ASCII. `view::buttons` drives both drawing and touch. Tests check that buttons do not
+  overlap and that texts fit.
+- Never keep `gsp::Lcd` or `mcu::HWC` open: they serve one program at a time, and the console freezes
+  when the HOME menu wants them. Open and close them around each use.
+- Wine ignores the virtual DualShock because it only accepts that controller through hidraw. Test
+  Windows games with an Xbox preset.
 - On the PC and in `PadState`, stick Y grows downwards. The 3DS reports it upwards.
 - Xbox X and Y use swapped evdev codes compared to DualShock, like the real drivers.
 - The 3DS cannot rename over an existing file. See `storage.rs`.
@@ -69,12 +78,14 @@ the Azahar emulator and checks that it answers `nctrl pair`. It lists the exact 
 
 ## Status
 
-As of 24 December 2026, tests, CI and the emulator check pass. Never tried on real hardware:
+As of 24 December 2026, tests, CI and the emulator check pass. On real hardware, installing through
+FBI, pairing, and buttons reaching `/dev/uinput` work. Not confirmed there:
 
-- installing through FBI
+- the HOME button: it froze the app, and no longer keeping `gsp::Lcd` open should fix that
+- the 3D banner in the HOME menu
+- the battery percentage, and how long drawing takes on the original 3DS
 - turning the screens off and on, including through the HOME menu
 - saving settings, the on-screen keyboard and the C-Stick
-- creating the gamepad through `/dev/uinput`
 
 Update this list as things are confirmed.
 

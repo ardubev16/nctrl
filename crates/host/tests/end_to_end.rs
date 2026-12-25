@@ -102,7 +102,7 @@ impl World {
 const SECOND: Duration = Duration::from_secs(1);
 
 fn top_screen(app: &App) -> String {
-    app.draw_top().lines().collect::<Vec<_>>().join("\n")
+    app.draw_top().texts().collect::<Vec<_>>().join("\n")
 }
 
 #[test]
@@ -118,9 +118,9 @@ fn buttons_reach_the_pc_and_latency_reaches_the_3ds() {
     assert_eq!(*kind, ControllerKind::DualShock);
     assert!(pad.is_pressed(Button::South));
     let screen = top_screen(&world.app);
-    assert!(screen.contains("10.0 ms (worst 10.0 ms)"), "{screen}");
+    assert!(screen.contains("\n10.0 ms\nWorst 10.0 ms"), "{screen}");
     assert!(
-        screen.contains("0.0%") && screen.contains("ready"),
+        screen.contains("0.0% lost") && screen.contains("ready"),
         "{screen}"
     );
 }
@@ -169,7 +169,7 @@ fn quitting_either_side_is_noticed() {
     world
         .app
         .on_packet(&goodbye, "10.0.0.1:5000".parse().unwrap(), 1_000_000);
-    assert!(top_screen(&world.app).contains("waiting"));
+    assert!(top_screen(&world.app).contains("Waiting"));
 }
 
 fn touch(app: &mut App, x: u16, y: u16) {
@@ -192,8 +192,12 @@ fn pairing_works_over_real_sockets() {
         let mut app = App::new(Settings::default(), None);
         touch(&mut app, 150, 20); // PCs
         touch(&mut app, 60, 210); // Pair a new PC
-        let line = app.draw_bottom().lines().nth(12).unwrap();
-        code_tx.send(line.replace(' ', "")).unwrap();
+        let screen = app.draw_bottom();
+        let code = screen
+            .texts()
+            .map(|text| text.replace(' ', ""))
+            .find(|text| text.len() == 6 && text.bytes().all(|b| b.is_ascii_digit()));
+        code_tx.send(code.unwrap()).unwrap();
         let started = Instant::now();
         let mut buffer = [0; 256];
         while started.elapsed() < Duration::from_secs(20) {

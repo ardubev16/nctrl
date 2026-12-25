@@ -1,5 +1,6 @@
 //! The network side of the console: answers PCs, never contacts them first.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 
 use nctrl_protocol::pairing::{PairResponse, random_code};
@@ -20,6 +21,8 @@ const PAIRING_WINDOW: Micros = 120 * SECOND;
 const PAIR_START_INTERVAL: Micros = SECOND / 4;
 /// Wrong codes allowed before pairing mode closes.
 const MAX_WRONG_CODES: u8 = 5;
+/// Round trips kept for the graph. The PC acknowledges about 16 to 20 inputs per second.
+pub const HISTORY: usize = 242;
 
 pub enum PairingState {
     Waiting {
@@ -39,6 +42,7 @@ struct Session {
     addr: SocketAddr,
     last_heard: Micros,
     stats: Stats,
+    history: VecDeque<u32>,
 }
 
 /// Connection quality for the dashboard.
@@ -168,6 +172,7 @@ impl Link {
                 window_start: now,
                 ..Stats::default()
             },
+            history: VecDeque::with_capacity(HISTORY),
         });
         Some(reply.into())
     }
@@ -202,6 +207,10 @@ impl Link {
                 if seq > 0 {
                     let rtt = (now as u32).wrapping_sub(echo);
                     session.stats.on_ack(now, rtt, seq, received, pad_ready);
+                    if session.history.len() == HISTORY {
+                        session.history.pop_front();
+                    }
+                    session.history.push_back(rtt);
                 }
             }
             Some(HostMessage::Bye) => self.active = None,
@@ -324,6 +333,12 @@ impl Link {
         self.active.as_ref().map(|s| s.stats)
     }
 
+    /// Recent round trips in microseconds, oldest first. Empty without a connection.
+    pub fn history(&self) -> &VecDeque<u32> {
+        static NONE: VecDeque<u32> = VecDeque::new();
+        self.active.as_ref().map_or(&NONE, |s| &s.history)
+    }
+
     pub fn input(
         &mut self,
         kind: ControllerKind,
@@ -412,6 +427,19 @@ mod tests {
         say_hello(&mut link, &mut settings, &pc);
         link.on_packet(&first.seal(&ack(1)), addr(), 5_000, &mut settings);
         assert_eq!(link.stats().unwrap().latency, Some(5_000));
+    }
+
+    #[test]
+    fn the_graph_keeps_the_newest_round_trips() {
+        let (mut settings, pc) = paired();
+        let mut link = Link::default();
+        let mut channel = say_hello(&mut link, &mut settings, &pc);
+        for i in 1..=HISTORY as u32 + 1 {
+            link.on_packet(&channel.seal(&ack(i)), addr(), i.into(), &mut settings);
+        }
+        assert_eq!(link.history().len(), HISTORY);
+        assert_eq!(link.history().front(), Some(&2));
+        assert_eq!(link.history().back(), Some(&(HISTORY as u32 + 1)));
     }
 
     #[test]

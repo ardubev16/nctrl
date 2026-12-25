@@ -314,7 +314,7 @@ impl Preset {
     }
 }
 
-/// Names must be printable on the text console.
+/// The app's font only has ASCII.
 pub fn clean_name(name: &str) -> String {
     let name: String = name
         .chars()

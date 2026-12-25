@@ -6,7 +6,7 @@ The PC connects to the 3DS, not the other way around, so your PC needs no open p
 
 - Shows up as an Xbox 360 or DualShock 4 controller
 - Custom presets, edited and saved on the 3DS
-- Dashboard with connection status, latency and packet loss
+- Dashboard with connection status, battery, a latency graph and packet loss
 - Either screen can be turned off while you play
 - Three extra buttons on the touch screen (L3, Guide and R3 by default)
 
@@ -58,6 +58,15 @@ Type the code shown on the 3DS. From then on, just run `nctrl`.
 
 If the 3DS changes address, pair again. A fixed address in your router's settings avoids that.
 
+### If a game does not react
+
+Run `nctrl run --verbose`. It prints what the 3DS sends, so press some buttons:
+
+- **Nothing is printed**: the connection is the problem. Check the dashboard on the 3DS.
+- **The buttons are printed**: the game is the problem. Windows games under Wine or Proton may ignore
+  the virtual DualShock, because Wine only accepts that controller as a raw USB device. Choose an
+  Xbox preset. Some games also need a restart to notice a new controller.
+
 ### Presets
 
 Buttons keep their position: A on the 3DS is on the right, so it acts as B on an Xbox controller
@@ -100,6 +109,9 @@ Known limits:
 `cargo test` runs everything except the hardware layer, including the PC and 3DS code talking to
 each other. `nctrl run --dry-run` prints the input instead of creating a gamepad.
 
+The HOME menu logo is `packaging/banner.glb`. After changing it, convert it with [pycgfx]:
+`python main.py banner.glb banner.cgfx`. Leave it without animations: some freeze the HOME menu.
+
 To build the CIA you need [devkitARM] with the `3ds-dev` packages, clang, [cargo-3ds],
 [bannertool] and [makerom]. `.github/workflows/ci.yml` has the exact steps. Then:
 
@@ -107,6 +119,7 @@ To build the CIA you need [devkitARM] with the `3ds-dev` packages, clang, [cargo
 cargo xtask cia   # writes dist/nctrl.cia
 ```
 
+[pycgfx]: https://github.com/skyfloogle/pycgfx
 [devkitARM]: https://devkitpro.org/wiki/Getting_Started
 [cargo-3ds]: https://github.com/rust3ds/cargo-3ds
 [bannertool]: https://github.com/carstene1ns/3ds-bannertool

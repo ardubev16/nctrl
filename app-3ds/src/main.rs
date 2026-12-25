@@ -3,27 +3,31 @@
 mod backlight;
 mod storage;
 
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use ctru::applets::swkbd::{Button, SoftwareKeyboard};
 use ctru::prelude::*;
+use ctru::services::gfx::{Screen, Swap};
+use ctru::services::gspgpu::FramebufferFormat;
 use ctru::services::ptm::user::PTMUser;
-use nctrl_console::grid::Grid;
-use nctrl_console::{App, Effect, Micros, RawInput, Settings, Source, Status};
+use ctru_sys::{MCUHWC_GetBatteryLevel, R_SUCCEEDED, mcuHwcExit, mcuHwcInit};
+use nctrl_console::scene::Scene;
+use nctrl_console::{App, Effect, Micros, Painter, RawInput, Settings, Source, Status};
 use nctrl_protocol::{DEFAULT_PORT, MAX_PACKET};
 
 use crate::backlight::Backlight;
 
 /// How long each frame listens for packets. A frame lasts 16.7 ms; the rest is for drawing.
 const LISTEN: Duration = Duration::from_millis(12);
-/// Drawing text is slow, and 15 updates per second are plenty.
+/// Drawing is slow, and 15 updates per second are plenty.
 const FRAMES_PER_DRAW: u32 = 4;
 const FRAMES_PER_STATUS: u32 = 60;
 
 fn main() {
-    let gfx = Gfx::new().expect("could not start graphics");
+    let gfx = Gfx::with_formats_shared(FramebufferFormat::Rgb565, FramebufferFormat::Rgb565)
+        .expect("could not start graphics");
     ctru::set_panic_hook(false);
     // SAFETY: takes no pointers; does nothing on the old models.
     unsafe { ctru_sys::osSetSpeedupEnable(true) };
@@ -41,8 +45,8 @@ fn main() {
         ),
     };
     let mut app = App::new(settings, notice);
-    let mut top = Display::new(Console::new(gfx.top_screen.borrow_mut()));
-    let mut bottom = Display::new(Console::new(gfx.bottom_screen.borrow_mut()));
+    let mut painter = Painter::default();
+    let (mut top, mut bottom) = (None, None);
     let mut socket = None;
     let mut status = Status::default();
     let started = Instant::now();
@@ -55,6 +59,8 @@ fn main() {
         hid.scan_input();
 
         if frame.is_multiple_of(FRAMES_PER_STATUS) {
+            // The HOME menu may have drawn over everything.
+            (top, bottom) = (None, None);
             let new = read_status(&soc, battery.as_ref());
             if new.ip != status.ip {
                 // Sockets do not outlive the connection they were opened on.
@@ -94,18 +100,17 @@ fn main() {
                         app.rename(&name);
                     }
                     // The keyboard drew over everything.
-                    top.forget();
-                    bottom.forget();
+                    (top, bottom) = (None, None);
                 }
                 Effect::Exit => open = false,
             }
         }
 
         if frame.is_multiple_of(FRAMES_PER_DRAW) {
-            top.show(app.draw_top());
-            bottom.show(app.draw_bottom());
-            // SAFETY: graphics stay initialised for as long as `gfx` lives.
-            unsafe { ctru_sys::gfxFlushBuffers() };
+            let mut screen = gfx.top_screen.borrow_mut();
+            show(&mut painter, &mut *screen, app.draw_top(), &mut top);
+            let mut screen = gfx.bottom_screen.borrow_mut();
+            show(&mut painter, &mut *screen, app.draw_bottom(), &mut bottom);
         }
 
         // Listening all through the frame keeps the measured latency honest.
@@ -160,11 +165,27 @@ fn read_status(soc: &Soc, battery: Option<&PTMUser>) -> Status {
     let has_ip = !(ip.is_unspecified() || ip.is_loopback() || ip.is_broadcast());
     Status {
         ip: has_ip.then_some(ip),
-        battery: battery
-            .and_then(|b| b.battery_level().ok())
-            .map_or(0, |level| level as u8),
+        battery: battery_percent().unwrap_or_else(|| {
+            // Only known in steps from 0 to 5.
+            let level = battery.and_then(|b| b.battery_level().ok());
+            level.map_or(0, |level| level as u8 * 20)
+        }),
         charging: battery.and_then(|b| b.is_charging().ok()).unwrap_or(false),
     }
+}
+
+fn battery_percent() -> Option<u8> {
+    let mut percent = 0;
+    // This service takes one program at a time, so it must not stay open.
+    // SAFETY: the pointer is valid, and the service is closed only if it was opened.
+    let worked = unsafe {
+        R_SUCCEEDED(mcuHwcInit()) && {
+            let result = MCUHWC_GetBatteryLevel(&mut percent);
+            mcuHwcExit();
+            R_SUCCEEDED(result)
+        }
+    };
+    (worked && percent <= 100).then_some(percent)
 }
 
 fn read_input(hid: &Hid) -> RawInput {
@@ -209,31 +230,24 @@ fn ask_name(apt: &Apt, gfx: &Gfx, current: String) -> Option<String> {
     }
 }
 
-/// A text screen that only redraws what changed.
-struct Display<'screen> {
-    console: Console<'screen>,
-    shown: Option<Grid>,
-}
-
-impl<'screen> Display<'screen> {
-    fn new(console: Console<'screen>) -> Self {
-        Self {
-            console,
-            shown: None,
-        }
+/// Draws a scene unless it is already on the screen.
+fn show(
+    painter: &mut Painter,
+    screen: &mut (impl Screen + Swap),
+    scene: Scene,
+    shown: &mut Option<Scene>,
+) {
+    if shown.as_ref() == Some(&scene) {
+        return;
     }
-
-    fn show(&mut self, grid: Grid) {
-        let text = grid.ansi_since(self.shown.as_ref());
-        if !text.is_empty() {
-            self.console.select();
-            let mut out = std::io::stdout().lock();
-            let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-        }
-        self.shown = Some(grid);
-    }
-
-    fn forget(&mut self) {
-        self.shown = None;
-    }
+    let buffer = screen.raw_framebuffer();
+    // SAFETY: the buffer is ours until the swap, and RGB565 takes two bytes per pixel.
+    let pixels = unsafe {
+        std::slice::from_raw_parts_mut(buffer.ptr.cast::<u16>(), buffer.width * buffer.height)
+    };
+    painter.paint(&scene, pixels);
+    // SAFETY: graphics are initialised, or there would be no screen.
+    unsafe { ctru_sys::gfxFlushBuffers() };
+    screen.swap_buffers();
+    *shown = Some(scene);
 }
